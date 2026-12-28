@@ -1,0 +1,10 @@
+{
+  "name": "red-phone",
+  "version": "0.1.0",
+  "description": "An AI agent that phones you before it does something risky.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node src/server.js", "test": "node --test test/*.test.js" },
+  "license": "MIT"
+}

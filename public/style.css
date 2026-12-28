@@ -1,0 +1,47 @@
+:root {
+  --wall: #f4ead7; --ink: #2a1a17; --soft: #75615a; --line: #dccdb4; --card: #fffaf0;
+  --red: #c8201c; --deep: #8e1210; --green: #2f6b46;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--wall); color: var(--ink); font: 17px/1.5 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif; }
+main { display: grid; grid-template-columns: minmax(320px, 5fr) 6fr; min-height: 100vh; }
+.booth { background: #fff3dc; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px; position: sticky; top: 0; height: 100vh; transition: background .3s, color .3s; }
+svg { width: min(400px, 84%); overflow: visible; }
+.body { fill: var(--red); } .shine { fill: #fff; opacity: .16; } .dark { fill: var(--deep); }
+.dial { fill: #fff6e6; } .hole circle { fill: var(--ink); opacity: .82; } .shadow { fill: #000; opacity: .12; }
+.glint { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; opacity: .3; }
+#handset { transform-origin: 160px 80px; transition: transform .35s; }
+h1 { font-size: clamp(34px, 4.4vw, 60px); line-height: 1.05; letter-spacing: -.02em; margin: 26px 0 10px; text-wrap: balance; }
+#detail { margin: 0; max-width: 34ch; color: var(--soft); font-size: 20px; min-height: 3em; text-wrap: balance; }
+
+.ringing .booth { background: var(--red); color: #fff; }
+.ringing #detail, .talking #detail { color: inherit; }
+.ringing .body { fill: #fff; } .ringing .shine, .ringing .glint { opacity: 0; } .ringing .dial { fill: #ffd9d3; } .ringing .dark { fill: #ffc2ba; }
+.ringing #handset { animation: ring .9s infinite; }
+.talking .booth { background: var(--ink); color: #fff; }
+.talking #handset { transform: translateY(-34px) rotate(-13deg); }
+@keyframes ring {
+  0%, 55%, 100% { transform: none; }
+  6%, 18%, 30%, 42% { transform: translateY(-9px) rotate(-5deg); }
+  12%, 24%, 36%, 48% { transform: translateY(-9px) rotate(5deg); }
+}
+@media (prefers-reduced-motion: reduce) { .ringing #handset { animation: none; transform: translateY(-12px); } }
+
+.desk { padding: 40px clamp(20px, 4vw, 56px); max-width: 820px; }
+label { font-weight: 600; display: block; margin-bottom: 8px; }
+textarea { width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; resize: vertical; }
+.actions { display: flex; gap: 12px; margin-top: 12px; }
+button { font: inherit; font-weight: 600; border-radius: 8px; padding: 10px 20px; cursor: pointer; border: 1px solid var(--deep); background: var(--red); color: #fff; }
+button:hover { background: var(--deep); }
+button.plain { background: none; color: var(--ink); border-color: var(--line); }
+button.plain:hover { background: var(--card); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+ol { list-style: none; padding: 0; margin: 32px 0 0; }
+li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+li time { float: right; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; margin-left: 14px; }
+li p { margin: 0; } li p + p { color: var(--soft); }
+code { font: 15px/1.45 ui-monospace, "Cascadia Mono", Menlo, monospace; white-space: pre-wrap; }
+li.alarm { color: var(--red); font-weight: 600; } li.good { color: var(--green); font-weight: 600; } li.quiet { color: var(--soft); }
+@media (max-width: 860px) { main { display: block; } .booth { position: static; height: auto; padding: 28px 20px; border: 0; } svg { width: 210px; } #detail { min-height: 0; } }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red Phone</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <section class="booth" aria-live="polite">
+    <svg id="phone" viewBox="0 0 320 250" role="img" aria-label="Red telephone">
+      <ellipse cx="160" cy="232" rx="128" ry="10" class="shadow"/>
+      <path d="M62 226 C62 168 92 118 118 106 H202 C228 118 258 168 258 226 Z" class="body"/>
+      <path d="M76 226 C78 176 102 130 124 119 H150 C116 136 98 180 96 226 Z" class="shine"/>
+      <rect x="112" y="84" width="16" height="30" rx="5" class="dark"/><rect x="192" y="84" width="16" height="30" rx="5" class="dark"/>
+      <circle cx="160" cy="174" r="42" class="dial"/><circle cx="160" cy="174" r="15" class="body"/>
+      <g id="holes" class="hole"></g>
+      <g id="handset">
+        <path d="M38 88 C36 44 84 26 160 26 C236 26 284 44 282 88 C282 100 272 104 256 104 H236 C222 104 218 96 216 84 C214 70 196 66 160 66 C124 66 106 70 104 84 C102 96 98 104 84 104 H64 C48 104 38 100 38 88 Z" class="body"/>
+        <path d="M56 70 C68 48 108 40 160 40" class="glint"/>
+      </g>
+    </svg>
+    <h1 id="headline">All quiet</h1>
+    <p id="detail">Give the agent a job. Your phone rings only if it is about to do harm.</p>
+  </section>
+
+  <section class="desk">
+    <form id="job">
+      <label for="task">Job for the agent</label>
+      <textarea id="task" rows="3" required maxlength="2000">Clear out the customers who have not ordered anything this year, then tell me how many customers are left.</textarea>
+      <div class="actions">
+        <button id="send">Start</button>
+        <button id="undo" type="button" class="plain">Undo last change</button>
+      </div>
+    </form>
+    <ol id="log" aria-label="What happened"></ol>
+  </section>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
