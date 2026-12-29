@@ -4,6 +4,8 @@
 
 You ask the agent to clear out customers who have not ordered this year. Your phone rings: *"Your agent is about to delete 440 of your 1,240 customers. I tried it on a copy, so nothing real has changed yet."* You say *"No, only delete the ones who never ordered."* The delete never runs. The agent hears what you said, removes 40, and reports back.
 
+[Watch the 91-second demo](https://x.com/Callquants2026/status/2137959333262733425): a real phone call, with made-up customers.
+
 ## How it works
 
 1. The agent runs on one [Sprite](https://sprites.dev). The files it works on are on another, with no internet and no connectors. Its only tool, `run_command`, goes through a gate.
