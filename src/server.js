@@ -8,6 +8,7 @@ import { plivo } from './providers/plivo.js';
 import { createSprites } from './sprites.js';
 import { createGate } from './gate.js';
 import { gemini, runTask } from './agent.js';
+import { geminiEars } from './ears.js';
 
 const need = (name) => {
   const value = process.env[name];
@@ -32,6 +33,7 @@ const phone = createPhone({
   provider: plivo({ gateway: need('PHONE_GATEWAY'), from: need('PHONE_FROM') }),
   publicUrl: need('PUBLIC_URL'),
   allowedNumbers: [owner],
+  transcribe: geminiEars({ gateway: need('MODEL_GATEWAY'), model: process.env.EARS_MODEL || need('MODEL') }),
   log: (message, data) => console.log(JSON.stringify({ phone: message, ...data }))
 });
 const gate = createGate({
@@ -105,5 +107,5 @@ const desk = guarded(async (req, res) => {
 
 http.createServer(guarded(async (req, res) => {
   if (!(await phone.handle(req, res))) res.writeHead(404).end();
-})).listen(Number(process.env.PHONE_PORT || 8081), '0.0.0.0');
+})).on('upgrade', phone.upgrade).listen(Number(process.env.PHONE_PORT || 8081), '0.0.0.0');
 http.createServer(desk).listen(Number(process.env.DESK_PORT || 8080), '0.0.0.0', () => console.log('Red Phone is ready'));

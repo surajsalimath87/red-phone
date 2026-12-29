@@ -38,9 +38,27 @@ export function plivo({ gateway, from, fetchImpl = fetch }) {
       return { id: JSON.parse(text).request_uuid };
     },
 
+    // Makes a live call fetch its next lines from `url` right away.
+    async move(callId, url) {
+      const response = await fetchImpl(`${gateway.replace(/\/$/, '')}/Call/${encodeURIComponent(callId)}/`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ legs: 'aleg', aleg_url: url, aleg_method: 'POST' }),
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (!response.ok) throw new Error(`Plivo could not move the call (${response.status}): ${(await response.text()).slice(0, 300)}`);
+    },
+
+    // One message of the live audio stream: mu-law bytes, or null.
+    readAudio(text) {
+      const { event, media } = JSON.parse(text);
+      return event === 'media' && media?.payload ? Buffer.from(media.payload, 'base64') : null;
+    },
+
     // What the phone company posts to us, in one common shape.
     readEvent(form) {
       return {
+        callId: form.get('CallUUID') || '',
         digits: form.get('Digits') || '',
         speech: form.get('Speech') || '',
         cause: form.get('HangupCauseName') || form.get('HangupCause') || '',
@@ -48,12 +66,16 @@ export function plivo({ gateway, from, fetchImpl = fetch }) {
       };
     },
 
-    render({ lines, ask, hangup }, { language, answerUrl, silentUrl, hints = [] }) {
+    render({ lines, ask, wait, hangup }, { language, answerUrl, silentUrl, listenUrl, hints = [] }) {
       const spoken = lines.map((item) => line(item, language)).join('');
-      const body = ask
-        ? `<GetInput${hints.length ? ` hints="${escapeXml(hints.join(','))}"` : ''} action="${escapeXml(answerUrl)}" method="POST" inputType="dtmf speech" ` +
-          `numDigits="1" language="${language}" executionTimeout="20" speechEndTimeout="2">${spoken}</GetInput>` +
-          `<Redirect method="POST">${escapeXml(silentUrl)}</Redirect>`
+      const again = `<Redirect method="POST">${escapeXml(silentUrl)}</Redirect>`;
+      // With a stream of our own, Plivo only has to listen for keys.
+      const stream = ask && listenUrl
+        ? `<Stream bidirectional="false" audioTrack="inbound" keepCallAlive="false" contentType="audio/x-mulaw;rate=8000">${escapeXml(listenUrl)}</Stream>`
+        : '';
+      const body = wait ? `<Wait length="${wait}"/>${again}` : ask
+        ? `${stream}<GetInput${hints.length ? ` hints="${escapeXml(hints.join(','))}"` : ''} action="${escapeXml(answerUrl)}" method="POST" inputType="${stream ? 'dtmf' : 'dtmf speech'}" ` +
+          `numDigits="1" language="${language}" executionTimeout="20" speechEndTimeout="3">${spoken}</GetInput>${again}`
         : spoken;
       return {
         type: 'text/xml; charset=utf-8',

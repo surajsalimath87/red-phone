@@ -14,6 +14,7 @@ async function setup(options = {}) {
   const server = http.createServer(async (req, res) => {
     if (!(await phone.handle(req, res))) res.writeHead(404).end();
   });
+  server.on('upgrade', (req, socket) => phone.upgrade(req, socket));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const publicUrl = `http://127.0.0.1:${server.address().port}`;
   const provider = plivo({
@@ -113,4 +114,71 @@ test('what counts as yes', () => {
   for (const speech of ['yes but only the old ones', 'what does it delete', 'yesterday']) assert.equal(readAnswer({ speech }), 'other', speech);
   assert.equal(readAnswer({ digits: '3', speech: 'yes' }), 'other');
   assert.equal(readAnswer({}), 'none');
+});
+
+// 8 kHz mu-law: a tone counts as a voice, 0xff is silence.
+const tone = (ms) => Buffer.from(Array.from({ length: ms * 8 }, (_, i) => (i % 16 < 8 ? 0x10 : 0x90)));
+const hush = (ms) => Buffer.alloc(ms * 8, 0xff);
+const streamOf = (xml) => /<Stream[^>]*>([^<]+)</.exec(xml)?.[1];
+const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(check()); };
+async function speak(url, ...audio) {
+  const ws = new WebSocket(url);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('refused')); });
+  ws.send(JSON.stringify({ event: 'start' }));
+  for (const part of audio) ws.send(JSON.stringify({ event: 'media', media: { track: 'inbound', payload: part.toString('base64') } }));
+  return ws;
+}
+async function listening(t, transcribe) {
+  const s = await setup({ transcribe }); t.after(s.close);
+  const heard = [];
+  const call = s.phone.startCall({ to: ME, steps: { ...steps, say: [] }, onReply: (r) => {
+    heard.push(r);
+    return { say: 'Got it', answer: r.answer === 'yes' ? 'yes' : 'no' };
+  } });
+  await new Promise((r) => setTimeout(r, 5));
+  const first = await s.post(s.dials[0].body.answer_url, { CallUUID: 'c1' });
+  return { ...s, call, heard, first };
+}
+
+test('a spoken sentence is written down by our own listener', async (t) => {
+  const texts = [{ text: 'No, only delete the ones', finished: false }, { text: 'No, only delete the ones who never ordered.', finished: true }];
+  const wavs = [];
+  const s = await listening(t, async (wav) => (wavs.push(wav), texts.shift()));
+  assert.match(s.first.xml, /inputType="dtmf"/);
+  const ws = await speak(streamOf(s.first.xml), hush(3000), tone(1000), hush(1500));
+  await until(() => wavs.length === 1);
+  assert.equal(s.heard.length, 0, 'the sentence was not finished, so it waits');
+  ws.send(JSON.stringify({ event: 'media', media: { payload: Buffer.concat([tone(800), hush(1500)]).toString('base64') } }));
+  assert.equal((await s.call.decided).answer, 'no');
+  assert.equal(s.heard[0].speech, 'No, only delete the ones who never ordered.');
+  assert.equal(wavs[0].toString('latin1', 0, 4), 'RIFF');
+  await until(() => s.dials.length === 2);
+  assert.equal(s.dials[1].url, 'http://gateway.test/plivo/Call/c1/');
+  assert.match((await s.post(s.dials[1].body.aleg_url)).xml, /Got it.*<Hangup\/>/);
+});
+
+test('a yes heard while the question is still being read is asked again', async (t) => {
+  const s = await listening(t, async () => ({ text: 'Yes.', finished: true }));
+  await speak(streamOf(s.first.xml), tone(500), hush(1500));
+  await until(() => s.dials.length === 2);
+  assert.equal(s.heard.length, 0);
+  const again = await s.post(s.dials[1].body.aleg_url);
+  assert.match(again.xml, /Press 1 or 2/);
+  await assert.rejects(speak(streamOf(s.first.xml)), /refused/, 'the old stream address is closed');
+  await speak(streamOf(again.xml), hush(3000), tone(500), hush(1500));
+  assert.equal((await s.call.decided).answer, 'yes');
+});
+
+test('without an audio stream the phone company listens', async (t) => {
+  const s = await listening(t, async () => assert.fail('nothing to hear'));
+  const second = await s.post(redirect(s.first.xml));
+  assert.match(second.xml, /inputType="dtmf speech"/);
+  assert.equal(streamOf(second.xml), undefined);
+});
+
+test('a key still works while our listener is on', async (t) => {
+  const s = await listening(t, async () => ({ text: '', finished: true }));
+  await speak(streamOf(s.first.xml), hush(500));
+  await s.post(action(s.first.xml), { Digits: '1' });
+  assert.equal((await s.call.decided).answer, 'yes');
 });

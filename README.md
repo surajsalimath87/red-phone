@@ -20,7 +20,7 @@ It calls when a command would delete or edit more than 50 rows or 5% of a table,
 | Part | How |
 |---|---|
 | Sprites | fork, checkpoint, restore, exec, services, network policy |
-| Gemini connector | the agent's model (`gemini-helium`) |
+| Gemini connector | the agent's model, and writing down what you say on the phone (`gemini-helium`) |
 | Custom API connector | Plivo, for the phone calls |
 
 The model and phone keys stay in the connectors. The Sprite holds one key: a token that works only on the worker Sprite and its copies, because Fly.io does not let a connector reach the Sprites API itself.
@@ -46,7 +46,7 @@ npm test                # needs python3 and sqlite3; makes no calls
 
 - It measures files and SQLite databases in one folder. Small changes that matter, such as one wrong price, do not trigger a call.
 - A command that behaves differently on the copy is caught only after it runs, by the second check.
-- Speech recognition makes mistakes. The keypad always works, and anything unclear is never taken as a yes.
+- Speech recognition makes mistakes, so anything unclear is never taken as a yes. The keypad always works.
 - The shop in `demo/` is made up.
 
 MIT licence.

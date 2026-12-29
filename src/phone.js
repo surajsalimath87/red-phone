@@ -14,6 +14,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { readAnswer } from './answer.js';
+import { acceptWebSocket, createEar } from './ears.js';
 
 const list = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
@@ -21,6 +22,7 @@ export function createPhone({
   provider,
   publicUrl,
   allowedNumbers,
+  transcribe, // optional: (wav, { language, machineSaid }) => { text, finished }
   ringSeconds = 40,
   maxSeconds = 180,
   maxTurns = 8,
@@ -35,6 +37,7 @@ export function createPhone({
     call.finished = true;
     clearTimeout(call.timer);
     calls.delete(call.secret);
+    call.stream?.destroySoon();
     const result = {
       answered: call.answered,
       answer: call.answer,
@@ -58,7 +61,8 @@ export function createPhone({
     const decided = new Promise((r) => (decide = r)); // the answer is known, often seconds earlier
     const call = {
       secret, language, steps, onReply, onResult, onAnswered, resolve, decide,
-      answered: false, answer: 'none', turns: 0, silent: 0, finished: false
+      answered: false, answer: 'none', turns: 0, silent: 0, finished: false,
+      question: 0, listen: Boolean(transcribe)
     };
     calls.set(secret, call);
     // No news from the phone company also ends the call, without a yes.
@@ -84,17 +88,77 @@ export function createPhone({
     return { say: [...list(call.steps.unclear), ...list(call.steps.ask)], ask: {} };
   }
 
-  function render(call, { say, ask }) {
+  async function settle(call, event) {
+    if (++call.turns > maxTurns) return { say: call.steps.giveUp };
+    const next = await reply(call, event);
+    if (next.answer && call.answer === 'none' && !call.finished) {
+      call.answer = next.answer;
+      call.decide({ answer: call.answer, answered: true, reason: '' });
+    }
+    return next;
+  }
+
+  // The ear heard a whole sentence: decide, then have the call fetch the next lines.
+  async function onSpeech(call, question, { text, startedAt }) {
+    if (call.finished || call.answer !== 'none' || question !== call.question) return;
+    call.question++; // from here on a late key press or silence belongs to the past
+    call.stream?.destroySoon();
+    const early = startedAt < call.speaking && readAnswer({ speech: text }) === 'yes';
+    // Words picked up while the machine is still talking may be its own echo.
+    call.next = early ? { say: call.steps.ask, ask: {} } : await settle(call, { digits: '', speech: text });
+    try {
+      await provider.move(call.id, `${publicUrl.replace(/\/$/, '')}/phone/${call.secret}/next`);
+    } catch (error) {
+      log('move failed', { message: error.message });
+    }
+  }
+
+  // Attach to the public server's 'upgrade' event to receive live audio.
+  function upgrade(req, socket) {
+    const match = /^\/phone\/([0-9a-f]{48})\/listen\/(\d+)$/.exec(req.url.split('?')[0]);
+    const call = match && calls.get(match[1]);
+    const question = Number(match?.[2]);
+    if (!call || !transcribe || question !== call.question) return socket.destroy();
+    call.stream?.destroySoon();
+    call.stream = socket;
+    const ear = (call.ear = createEar({
+      transcribe: (wav) => transcribe(wav, { language: call.language, machineSaid: call.said }),
+      onSpeech: (speech) => onSpeech(call, question, speech),
+      onError: (error) => log('listening failed', { message: error.message })
+    }));
+    acceptWebSocket(req, socket, {
+      onMessage(text) {
+        try {
+          const audio = provider.readAudio(text);
+          if (audio) ear.push(audio);
+        } catch (error) {
+          log('bad audio message', { message: error.message });
+        }
+        if (question !== call.question || call.finished) socket.destroySoon();
+      },
+      onClose: () => ear.close()
+    });
+  }
+
+  function render(call, { say, ask, wait }) {
+    if (ask) {
+      call.question++;
+      call.stream?.destroySoon();
+      call.ear = undefined;
+      call.said = list(say).filter((item) => typeof item === 'string').join(' ');
+      call.speaking = (call.said.length / 16) * 1000; // spoken in at least this many ms
+    }
     const base = `${publicUrl.replace(/\/$/, '')}/phone/${call.secret}`;
     return provider.render(
-      { lines: list(say), ask, hangup: !ask },
-      { language: call.language, hints: call.steps.hints, answerUrl: `${base}/reply`, silentUrl: `${base}/silent` }
+      { lines: list(say), ask, wait, hangup: !ask && !wait },
+      { language: call.language, hints: call.steps.hints, answerUrl: `${base}/reply`, silentUrl: `${base}/silent`,
+        listenUrl: call.listen ? `${base.replace(/^http/, 'ws')}/listen/${call.question}` : undefined }
     );
   }
 
   // Returns true when the request was for the phone.
   async function handle(req, res) {
-    const match = /^\/phone\/([0-9a-f]{48})\/(answer|reply|silent|ended)$/.exec(req.url.split('?')[0]);
+    const match = /^\/phone\/([0-9a-f]{48})\/(answer|reply|silent|next|ended)$/.exec(req.url.split('?')[0]);
     if (!match) return false;
     const call = calls.get(match[1]);
     if (!call || req.method !== 'POST') {
@@ -110,6 +174,7 @@ export function createPhone({
     }
 
     let next;
+    if (event.callId) call.id = event.callId;
     if (match[2] === 'answer') {
       if (!call.answered) {
         call.answered = true;
@@ -117,25 +182,28 @@ export function createPhone({
         call.onAnswered?.();
       }
       next = { say: [...list(call.steps.say), ...list(call.steps.ask)], ask: call.steps.ask ? {} : undefined };
+    } else if (match[2] === 'next' && call.next) {
+      next = call.next;
+      call.next = undefined;
     } else if (call.answer !== 'none') {
       next = { say: [] }; // Already decided: a repeated request changes nothing.
-    } else if (match[2] === 'silent' && ++call.silent < 2) {
-      next = { say: call.steps.ask, ask: {} };
-    } else if (match[2] === 'silent' || ++call.turns > maxTurns) {
-      next = { say: call.steps.giveUp };
+    } else if (match[2] === 'reply') {
+      call.question++;
+      call.stream?.destroySoon();
+      next = await settle(call, event);
+    } else if (call.ear?.busy) {
+      next = { wait: 3 }; // somebody is speaking, or we are still writing it down
     } else {
-      next = await reply(call, event);
-      if (next.answer && call.answer === 'none' && !call.finished) {
-        call.answer = next.answer;
-        call.decide({ answer: call.answer, answered: true, reason: '' });
-      }
+      // No audio reached us, so let the phone company do the listening.
+      if (call.listen && !call.ear?.heardAudio) call.listen = false;
+      next = ++call.silent < 2 ? { say: call.steps.ask, ask: {} } : { say: call.steps.giveUp };
     }
     const { type, body } = render(call, next);
     res.writeHead(200, { 'content-type': type }).end(body);
     return true;
   }
 
-  return { startCall, handle, liveCalls: () => calls.size };
+  return { startCall, handle, upgrade, liveCalls: () => calls.size };
 }
 
 export async function readBody(req, limit = 100_000) {
